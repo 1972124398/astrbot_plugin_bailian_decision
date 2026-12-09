@@ -9,6 +9,7 @@ import httpx
 from astrbot.api import logger
 from astrbot.api.provider import (
     DecisionAnswer,
+    DecisionBooleanQuestion,
     DecisionError,
     DecisionQuestion,
     DecisionState,
@@ -23,7 +24,14 @@ from astrbot.core.provider.register import (
 )
 from astrbot.core.provider.sources.request_retry import retry_provider_request
 
-from .bailian import MODEL, TOKEN_PLAN_BASE, decode_answers, encode_questions, endpoint
+from .bailian import (
+    MODEL,
+    TOKEN_PLAN_BASE,
+    decode_answers,
+    encode_questions,
+    endpoint,
+    http_error_message,
+)
 
 
 class BailianDecisionProvider(DecisionProvider):
@@ -79,13 +87,16 @@ class BailianDecisionProvider(DecisionProvider):
         request_max_retries: int = 0,
     ) -> Mapping[str, DecisionAnswer]:
         encoded = encode_questions(questions)
+        # Bailian rejects an empty state, including the host's generic test payload.
+        if not state or (isinstance(state, str) and not state.strip()):
+            state = "本次判断没有额外背景。"
 
         async def post():
             response = await self.client.post(
                 self.url,
                 json={
                     "model": self.get_model(),
-                    "state": {} if state is None else state,
+                    "state": state,
                     "questions": encoded,
                 },
             )
@@ -100,11 +111,16 @@ class BailianDecisionProvider(DecisionProvider):
         except (TimeoutError, httpx.TimeoutException):
             raise DecisionError("百炼决策请求超时。") from None
         except httpx.HTTPStatusError as error:
-            status = error.response.status_code
-            raise DecisionError(f"百炼决策请求失败（HTTP {status}）。") from None
+            raise DecisionError(http_error_message(error.response)) from None
         except (httpx.RequestError, ValueError, TypeError):
             raise DecisionError("百炼决策请求失败或返回了无效 JSON。") from None
         return decode_answers(encoded, body)
+
+    async def test(self) -> None:
+        await self.ask(
+            {"test": DecisionBooleanQuestion("买家是否在申请退款？")},
+            "买家要求退回已支付的订单款项。",
+        )
 
     async def terminate(self) -> None:
         await self.client.aclose()

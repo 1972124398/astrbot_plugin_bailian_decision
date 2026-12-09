@@ -24,6 +24,37 @@ REGIONAL_BASE = re.compile(
     r"\.maas\.aliyuncs\.com/compatible-mode/v1"
 )
 MODEL = "decision-model"
+ERROR_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,79}")
+REQUEST_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+def http_error_message(response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    error = body.get("error")
+    error = error if isinstance(error, dict) else {}
+    parts = [f"HTTP {response.status_code}"]
+    for code in (body.get("error_code"), body.get("code"), error.get("code")):
+        if (
+            isinstance(code, str)
+            and ERROR_CODE.fullmatch(code)
+            and not code.lower().startswith("sk-")
+        ):
+            parts.append(code)
+            break
+    for request_id in (
+        body.get("request_id"),
+        error.get("request_id"),
+        response.headers.get("x-request-id"),
+    ):
+        if isinstance(request_id, str) and REQUEST_ID.fullmatch(request_id):
+            parts.append(f"请求 ID {request_id}")
+            break
+    return f"百炼决策请求失败（{'，'.join(parts)}）。"
 
 
 def endpoint(url: str, *, token_plan: bool) -> str:

@@ -88,6 +88,8 @@ class IntegrationTest(IsolatedAsyncioTestCase):
             sent = json.loads(request.content)
             calls.append((str(request.url), request.headers["Authorization"], sent))
             if "test" in sent["questions"]:
+                if not sent["state"]:
+                    return httpx.Response(400, json={"error_code": "STATE_INVALID"})
                 return httpx.Response(
                     200, json={"answers": {"test": {"type": "noul", "noul": 0.87}}}
                 )
@@ -164,6 +166,12 @@ class IntegrationTest(IsolatedAsyncioTestCase):
             self.assertEqual(sent["questions"]["urgent"]["type"], "noul")
             await provider.test()
             self.assertEqual(calls[-1][2]["questions"]["test"]["type"], "noul")
+            self.assertIn("订单", calls[-1][2]["state"])
+            for state in (None, {}, [], "  "):
+                await provider.ask(
+                    {"test": DecisionBooleanQuestion("此题有额外背景吗？")}, state
+                )
+                self.assertTrue(calls[-1][2]["state"].strip())
 
         await plugin.terminate()
         self.assertNotIn("aliyun_bailian_decision", provider_cls_map)
@@ -171,6 +179,34 @@ class IntegrationTest(IsolatedAsyncioTestCase):
         manager._mcp_init_task = object()
         await plugin.initialize()
         self.assertEqual(len(manager.decision_provider_insts), 2)
+
+    async def test_http_400_reports_safe_error_metadata(self):
+        request_id = "c835bcf8-ed96-9580-8578-cdf94f7efa71"
+        provider = BailianDecisionProvider(
+            {"api_base": BASE, "api_key": "sk-example"}, {}
+        )
+        await provider.client.aclose()
+        provider.client = httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(
+                    400,
+                    json={
+                        "error_code": "STATE_INVALID",
+                        "code": "InvalidParameter",
+                        "message": "private state and sk-example",
+                        "request_id": request_id,
+                    },
+                )
+            )
+        )
+        self.addAsyncCleanup(provider.terminate)
+
+        with self.assertRaises(DecisionError) as raised:
+            await provider.test()
+        self.assertEqual(
+            str(raised.exception),
+            f"百炼决策请求失败（HTTP 400，STATE_INVALID，请求 ID {request_id}）。",
+        )
 
     async def test_credentials_address_and_invalid_distribution(self):
         with self.assertRaises(ValueError):
