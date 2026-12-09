@@ -1,0 +1,9 @@
+name: astrbot_plugin_bailian_decision
+display_name: 阿里云百炼决策模型
+short_desc: 为 AstrBot 添加百炼及 Token Plan 的 decision-model 判断提供商。
+desc: 接入百炼 System One 决策接口，支持选择、是非和评分，兼容百炼概率分布的浮点舍入。
+version: 1.0.0
+author: W1
+repo: https://github.com/1972124398/astrbot_plugin_bailian_decision
+category: integration
+astrbot_version: ">=4.29.4,<5"
